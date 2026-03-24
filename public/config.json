@@ -1,0 +1,30 @@
+{
+  "arduino": {
+    "baudRate": 9600,
+    "autoConnect": false,
+    "pollInterval": 2000
+  },
+  "sensor": {
+    "type": "DHT11",
+    "tempUnit": "C",
+    "tempMin": 15,
+    "tempMax": 35,
+    "humidityMin": 40,
+    "humidityMax": 85,
+    "alertOnOutOfRange": true
+  },
+  "irrigation": {
+    "mode": "manual",
+    "autoTriggerHumidity": 50,
+    "autoOffHumidity": 70,
+    "scheduleEnabled": false,
+    "schedule": {
+      "times": ["07:00", "19:00"],
+      "durationSeconds": 30
+    }
+  },
+  "ui": {
+    "theme": "dark",
+    "refreshRate": 2000
+  }
+}
