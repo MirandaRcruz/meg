@@ -21,7 +21,13 @@ export function AppProvider({ children }) {
   const [history, setHistory] = useState([])
   const portRef = useRef(null)
   const readerRef = useRef(null)
+  const writerRef = useRef(null)
   const bufferRef = useRef('')
+  const stateRef = useRef({ config, irrigationMode, irrigationActive })
+
+  useEffect(() => {
+    stateRef.current = { config, irrigationMode, irrigationActive }
+  }, [config, irrigationMode, irrigationActive])
 
   // Load config from public/config.json on mount
   useEffect(() => {
@@ -38,6 +44,13 @@ export function AppProvider({ children }) {
     const id = Date.now()
     setAlerts(prev => [...prev.slice(-4), { id, msg, type, time: new Date() }])
     setTimeout(() => setAlerts(prev => prev.filter(a => a.id !== id)), 8000)
+  }, [])
+
+  const sendCommand = useCallback(async (cmd) => {
+    if (writerRef.current) {
+      const encoder = new TextEncoder()
+      await writerRef.current.write(encoder.encode(cmd + '\n'))
+    }
   }, [])
 
   const parseLine = useCallback((line) => {
@@ -63,20 +76,24 @@ export function AppProvider({ children }) {
           return next.slice(-60) // keep last 60 readings
         })
         
+        const { irrigationMode: currentMode, irrigationActive: currentActive, config: currentConfig } = stateRef.current
+
         // Auto irrigation logic - ahora usando la Humedad de SUELO
-        if (irrigationMode === 'auto') {
-          const cfg = config.irrigation
-          if (soilMoisture < cfg.autoTriggerHumidity && !irrigationActive) {
+        if (currentMode === 'auto') {
+          const cfg = currentConfig.irrigation
+          if (soilMoisture < cfg.autoTriggerHumidity && !currentActive) {
             setIrrigationActive(true)
+            sendCommand('PUMP_ON')
             addAlert(`Riego automático activado (Humedad suelo: ${Math.round(soilMoisture)}%)`, 'info')
-          } else if (soilMoisture >= cfg.autoOffHumidity && irrigationActive) {
+          } else if (soilMoisture >= cfg.autoOffHumidity && currentActive) {
             setIrrigationActive(false)
+            sendCommand('PUMP_OFF')
             addAlert(`Riego automático desactivado`, 'info')
           }
         }
         
         // Threshold alerts
-        const s = config.sensor
+        const s = currentConfig.sensor
         if (s.alertOnOutOfRange) {
           if (temperature < s.tempMin) addAlert(`Temperatura baja: ${temperature}°C`, 'warning')
           if (temperature > s.tempMax) addAlert(`Temperatura alta: ${temperature}°C`, 'danger')
@@ -87,7 +104,7 @@ export function AppProvider({ children }) {
     } catch (e) {
       // Ignorar líneas malformadas
     }
-  }, [config, irrigationMode, irrigationActive, addAlert])
+  }, [addAlert, sendCommand])
 
   const readLoop = useCallback(async (port) => {
     const decoder = new TextDecoder()
@@ -130,6 +147,10 @@ export function AppProvider({ children }) {
       setPortInfo(info)
       setConnected(true)
       addAlert('Arduino conectado exitosamente', 'success')
+      
+      // Get the writer
+      writerRef.current = port.writable.getWriter()
+      
       readLoop(port)
     } catch (e) {
       if (e.name !== 'NotFoundError') addAlert(`Error al conectar: ${e.message}`, 'danger')
@@ -141,6 +162,10 @@ export function AppProvider({ children }) {
   const disconnect = useCallback(async () => {
     try {
       if (readerRef.current) await readerRef.current.cancel()
+      if (writerRef.current) {
+        writerRef.current.releaseLock()
+        writerRef.current = null
+      }
       if (portRef.current) await portRef.current.close()
     } catch (_) {}
     portRef.current = null
@@ -155,8 +180,12 @@ export function AppProvider({ children }) {
   }, [])
 
   const toggleIrrigation = useCallback(() => {
-    setIrrigationActive(prev => !prev)
-  }, [])
+    setIrrigationActive(prev => {
+      const next = !prev
+      sendCommand(next ? 'PUMP_ON' : 'PUMP_OFF')
+      return next
+    })
+  }, [sendCommand])
 
   const updateConfig = useCallback((updates) => {
     setConfig(prev => ({ ...prev, ...updates }))
